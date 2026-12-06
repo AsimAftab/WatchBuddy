@@ -27,7 +27,7 @@ Mobile web may display a lobby later, but automatic mobile subscription-provider
 4. Friends join, pass a readiness check, and see who controls playback.
 5. The controller can play, pause, or seek. Other clients follow and can request the remote.
 6. The current controller offers a handover. The recipient accepts before authority changes.
-7. The creator can reclaim the remote, lock admission, remove members, revoke invites, or end the room.
+7. The creator can reclaim the remote, lock admission, remove members (which revokes the shared invite), or end the room.
 8. Chat remains available alongside the player. Disconnection, buffering, autoplay denial, unsupported media, and capacity failures are explicit states.
 
 ### Control policy
@@ -77,7 +77,9 @@ Review real browser screenshots of landing, lobby, active party, handover, and f
 
 Deliver this plan, architecture, Azure safeguards, and GitHub phase issues.
 
-Exit: documents pushed and linked; assumptions and approvals visible. Application work remains unstarted.
+Exit: documents pushed and linked; assumptions and approval gates visible.
+
+Status: complete. See [Phase 0 issue](https://github.com/AsimAftab/WatchBuddy/issues/1).
 
 ### Phase 1 - Local UI and lawful media foundation
 
@@ -95,6 +97,8 @@ Exit:
 - A real create/join flow works locally; any single-client UI preview is labeled and not mistaken for multiplayer.
 - Keyboard and responsive review covers 360px, 768px, and 1440px; no overflow or inaccessible core controls.
 - Screenshots reviewed against the stated design direction.
+
+Status: implemented locally and browser-reviewed at desktop and mobile widths. See [Phase 1 issue](https://github.com/AsimAftab/WatchBuddy/issues/2).
 
 ### Phase 2 - Authoritative multiplayer MVP
 
@@ -115,6 +119,8 @@ Exit:
 - Autoplay denial, buffering, expired invites, full rooms, and server restarts have tested visible outcomes.
 - A real two-device LAN smoke test supplements automated browser-context tests.
 
+Status: local HTTP/WebSocket authorization, handover, invite, capacity, and synchronization tests pass. No multi-device LAN/Internet pilot has been claimed. See [Phase 2 issue](https://github.com/AsimAftab/WatchBuddy/issues/3).
+
 ### Phase 3 - Netflix and Prime Video feasibility
 
 Dependency: Phase 2. No provider is promoted solely because a local video demo works.
@@ -132,6 +138,8 @@ Exit per provider:
 - Approval/permission and store-distribution requirements resolved before describing it as supported.
 
 If blocked: retain lawful HTML5 parties and document the provider as unavailable. Do not substitute a mirror or bypass.
+
+Status: no provider adapter is integrated or marketed as supported. Further release work depends on provider permission and real authorized accounts; see [Netflix #4](https://github.com/AsimAftab/WatchBuddy/issues/4) and [Prime Video #5](https://github.com/AsimAftab/WatchBuddy/issues/5).
 
 ### Phase 4 - Cost-controlled Azure private pilot
 
@@ -154,6 +162,8 @@ Exit:
 
 If the selected Azure combination cannot stay inside the approved envelope, stop at local MVP and present a revised estimate. "Free compute" is not permission to provision metered storage.
 
+Status: not deployed. Local single-process memory is not durable or horizontally scalable. Azure requires a named subscription, region, exact resource/SKU allowance, and limit before implementation or provisioning; see [Azure issue #6](https://github.com/AsimAftab/WatchBuddy/issues/6).
+
 ### Phase 5 - Hardening and optional expansion
 
 Dependency: pilot evidence and a new scope/budget approval.
@@ -161,6 +171,8 @@ Dependency: pilot evidence and a new scope/budget approval.
 Evaluate public abuse protection, stronger account identity, moderation, additional browsers, mobile feasibility, voice chat (including TURN cost), and paid scaling separately. No always-on paid service is introduced by default.
 
 Exit: agree on reliability targets, operating cost, privacy policy, and support commitments before public launch.
+
+After implementation phases, run a separate security review and bug-elimination review, fix actionable findings, and rerun verification before any cloud deployment or public release.
 
 ## 6. Tracking and quality discipline
 
@@ -174,6 +186,7 @@ Exit: agree on reliability targets, operating cost, privacy policy, and support 
 | 3 - Providers | [Milestone 4](https://github.com/AsimAftab/WatchBuddy/milestone/4) | [Netflix #4](https://github.com/AsimAftab/WatchBuddy/issues/4), [Prime Video #5](https://github.com/AsimAftab/WatchBuddy/issues/5) |
 | 4 - Azure pilot | [Milestone 5](https://github.com/AsimAftab/WatchBuddy/milestone/5) | [Cost-controlled deployment #6](https://github.com/AsimAftab/WatchBuddy/issues/6) |
 | 5 - Expansion | [Milestone 6](https://github.com/AsimAftab/WatchBuddy/milestone/6) | [Evidence and scope review #7](https://github.com/AsimAftab/WatchBuddy/issues/7) |
+| Final security gate | [Milestone 6](https://github.com/AsimAftab/WatchBuddy/milestone/6) | [Security and bug review #8](https://github.com/AsimAftab/WatchBuddy/issues/8) |
 
 - One GitHub milestone per phase; focused issues with dependencies, deliverables, tests, cost impact, and approval gates.
 - GitHub issues are the execution source of truth. This document defines the planned gates; update it when scope changes.
@@ -186,8 +199,6 @@ Exit: agree on reliability targets, operating cost, privacy policy, and support 
 
 ## 7. Decisions requiring approval
 
-- Confirm desktop web, 2-6-person rooms, text-only communication, control/reconnect policy, and design direction.
-- Confirm whether Phase 1 may begin; no implementation is authorized by an unanswered planning prompt.
 - Before Azure: name the subscription and region, approve each resource and its SKU, and set an amount/currency for all metered dependencies.
 - Before subscription-provider release: resolve terms/permission and verify real-account compatibility.
 - Before public launch or voice/video: approve separate product, safety, scale, and cost plans.

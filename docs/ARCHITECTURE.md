@@ -1,6 +1,6 @@
 # Proposed architecture
 
-Status: planning proposal, not deployed code. Optimize for correctness and low infrastructure spend before scaling.
+The local MVP below is implemented. The Azure topology remains a proposal and has not been built or deployed. The local service is a single process with in-memory rooms; do not scale it horizontally or represent it as a cloud-ready system.
 
 ## Components
 
@@ -41,6 +41,8 @@ The room domain logic must run independently of local/Azure transports. Keep onl
 - Generate at least 128 bits of cryptographic invite entropy. Store invite digests, not raw invites.
 - Redeeming an invite issues a distinct participant session. It never supplies the creator's session.
 - Proposed invite TTL: 2 hours, bounded by room expiry. Creator may revoke/rotate and lock new admission.
+- Removing a member revokes the current shared room invite. The creator must generate and share a replacement link; individual invites would be needed for per-person revocation.
+- Server sessions expire after four hours on both request validation and periodic cleanup, matching the HttpOnly cookie's maximum age.
 - Secure, HttpOnly session cookie where deployment topology permits; explicitly resolve same-site/cross-origin cookie, CORS, origin, and CSRF handling before deployment.
 - Each accepted membership authorizes exactly one active playback connection; reconnect replaces/revokes the previous connection.
 - The backend validates session, room membership, controller identity, room expiry, command schema, and rate limit on every action.
