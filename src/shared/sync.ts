@@ -4,10 +4,16 @@ export interface PlaybackAnchor {
   anchorServerTime: number;
 }
 
-export function targetPosition(playback: PlaybackAnchor, estimatedServerTime: number, duration: number): number {
+export function targetPosition(
+  playback: PlaybackAnchor,
+  estimatedServerTime: number,
+  duration: number,
+  loop = true,
+): number {
   const elapsed = playback.playing ? Math.max(0, estimatedServerTime - playback.anchorServerTime) / 1000 : 0;
   const position = Math.max(0, playback.position + elapsed);
-  return Number.isFinite(duration) && duration > 0 ? position % duration : position;
+  if (!Number.isFinite(duration) || duration <= 0) return position;
+  return loop ? position % duration : Math.min(position, duration);
 }
 
 export function correctionFor(driftSeconds: number): { seek: boolean; playbackRate: number } {

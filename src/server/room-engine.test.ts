@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { clientCommandSchema, type ClientCommand } from "../shared/protocol.js";
+import { DEFAULT_ROOM_SOURCE } from "../shared/source.js";
 import { addMember, applyCommand, createSnapshot, type RoomState } from "./room-engine.js";
 
 function room(now = 1_000): RoomState {
   const state: RoomState = {
     id: "room",
     title: "Tonight's screening",
+    source: { ...DEFAULT_ROOM_SOURCE },
+    sourceEpoch: 0,
     lastActivityAt: now,
     ownerId: "host",
     controllerId: "host",
@@ -103,4 +106,60 @@ test("only owner may lock the room or remove a member", () => {
   assert.equal(state.members.has("guest"), false);
   assert.equal(state.inviteRevoked, true);
   assert.throws(() => createSnapshot(state, "guest", 2_200), { code: "not_a_member" });
+});
+
+test("controller can switch screening source, resetting readiness and rejecting invalid provider links", () => {
+  const state = room();
+  applyCommand(state, "host", command({ type: "play", controllerEpoch: 0, position: 3 }), 2_000);
+
+  assert.throws(
+    () =>
+      applyCommand(
+        state,
+        "guest",
+        command({ type: "setSource", controllerEpoch: 0, kind: "netflix", title: "Dune" }),
+        2_100,
+      ),
+    { code: "not_controller" },
+  );
+
+  assert.throws(
+    () =>
+      applyCommand(
+        state,
+        "host",
+        command({ type: "setSource", controllerEpoch: 0, kind: "netflix", url: "https://netmirror.gg/watch/1" }),
+        2_200,
+      ),
+    { code: "invalid_source" },
+  );
+
+  state.members.get("host")!.ready = false;
+  applyCommand(
+    state,
+    "host",
+    command({
+      type: "setSource",
+      controllerEpoch: 0,
+      kind: "netflix",
+      title: "Midnight Screening",
+      url: "https://www.netflix.com/title/80057281",
+      durationMinutes: 60,
+    }),
+    2_500,
+  );
+  assert.equal(state.title, "Midnight Screening");
+  assert.equal(state.source.kind, "netflix");
+  assert.equal(state.source.syncMode, "companion");
+  assert.equal(state.sourceEpoch, 1);
+  assert.equal(state.playback.playing, false);
+  assert.equal(state.playback.position, 0);
+  assert.equal(state.members.get("guest")!.ready, false);
+
+  assert.throws(
+    () => applyCommand(state, "guest", command({ type: "ready", ready: true, sourceEpoch: 0 }), 2_600),
+    { code: "stale_source" },
+  );
+  applyCommand(state, "guest", command({ type: "ready", ready: true, sourceEpoch: 1 }), 2_700);
+  assert.equal(state.members.get("guest")!.ready, true);
 });

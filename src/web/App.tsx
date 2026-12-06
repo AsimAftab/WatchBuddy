@@ -1,12 +1,15 @@
 import {
   ArrowDownLeft,
-  ArrowLeft,
   ArrowRight,
+  Check,
   CircleHelp,
   Crown,
   DoorOpen,
+  ExternalLink,
   Film,
+  FolderOpen,
   Headphones,
+  Link2,
   LockKeyhole,
   LockOpen,
   MessageCircle,
@@ -14,21 +17,25 @@ import {
   Pause,
   Play,
   Radio,
+  RotateCcw,
+  RotateCw,
   Send,
   Settings2,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
+  Tv,
   UserPlus,
   Users,
   Volume2,
   VolumeX,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import type { ChatMessage, ClientCommand, RoomSnapshot, ServerMessage } from "../shared/protocol.js";
+import { parseScreeningTitle, resolveRoomSource, safeExternalHref, SAMPLE_VIDEO_URL, SourceValidationError, type SourceKind } from "../shared/source.js";
 import { correctionFor, targetPosition } from "../shared/sync.js";
 
-const SAMPLE_VIDEO = "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4";
 const NAME_KEY = "watchbuddy:display-name";
 
 type CommandInput = ClientCommand extends infer Command
@@ -102,9 +109,22 @@ function inviteToken(input: string): string {
 
 function formatTime(seconds: number): string {
   const safe = Math.max(0, Math.floor(seconds || 0));
-  const minutes = Math.floor(safe / 60);
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.floor((safe % 3600) / 60);
   const remainder = safe % 60;
+  if (hours > 0) {
+    return `${hours}:${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}`;
+  }
   return `${minutes}:${String(remainder).padStart(2, "0")}`;
+}
+
+function sourceHostname(url?: string): string {
+  if (!url) return "";
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
 }
 
 export default function App() {
@@ -289,13 +309,14 @@ export default function App() {
     };
   }, [goHome, room?.id]);
 
-  const send = useCallback((input: CommandInput) => {
+  const send = useCallback((input: CommandInput): boolean => {
     const socket = socketRef.current;
     if (!socket || socket.readyState !== WebSocket.OPEN) {
       setNotice("Reconnecting to the room. Your action was not sent.");
-      return;
+      return false;
     }
     socket.send(JSON.stringify({ ...input, commandId: crypto.randomUUID() }));
+    return true;
   }, []);
 
   if (page === "party" && room && roomCapacity !== null) {
@@ -445,9 +466,9 @@ function Landing({
           <h2>We hold the remote.<br /><em>You bring the movie.</em></h2>
         </div>
         <div className="how-steps">
-          <article><span>01</span><h3>Make a room</h3><p>Invite a few friends with one private link.</p></article>
-          <article><span>02</span><h3>Press play together</h3><p>Everyone watches their own authorized copy.</p></article>
-          <article><span>03</span><h3>Pass the remote</h3><p>One person at a time gets the controls.</p></article>
+          <article><span>01</span><h3>Make a room</h3><p>Invite up to five friends on the preview (six locally) with one private link.</p></article>
+          <article><span>02</span><h3>Sign in or load media</h3><p>Auto-sync local files and HTTPS clips, or open Netflix and Prime Video in your own tab.</p></article>
+          <article><span>03</span><h3>Pass the remote</h3><p>One person holds play, pause, and seek — and hands it over anytime.</p></article>
         </div>
       </section>
 
@@ -473,7 +494,7 @@ function Party({
   roomCapacity: number;
   connected: boolean;
   notice: string;
-  send: (input: CommandInput) => void;
+  send: (input: CommandInput) => boolean;
   onNotice: (notice: string) => void;
   onExit: () => void;
 }) {
@@ -481,12 +502,17 @@ function Party({
   const controller = room.members.find((person) => person.id === room.controllerId);
   const isOwner = room.ownerId === room.viewerId;
   const isController = room.controllerId === room.viewerId;
-  const pendingForMe = room.pendingOffer?.toId === room.viewerId;
+  const isCompanion = room.source.syncMode === "companion";
+  const isSample = room.source.kind === "sample";
+  const providerTitle = room.source.kind === "netflix" ? "Netflix" : room.source.kind === "prime" ? "Prime Video" : room.source.label;
+  const externalHref = isCompanion ? safeExternalHref(room.source) : null;
+  const readyCount = room.members.filter((person) => person.ready).length;
   const [chatText, setChatText] = useState("");
   const [localReady, setLocalReady] = useState(member?.ready ?? false);
+  const [approvedDirect, setApprovedDirect] = useState<{ epoch: number; url: string } | null>(null);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [muted, setMuted] = useState(true);
-  const [duration, setDuration] = useState(0);
+  const [duration, setDuration] = useState(room.source.durationSeconds ?? 0);
   const [localPosition, setLocalPosition] = useState(0);
   const [seekDraft, setSeekDraft] = useState<number | null>(null);
   const [inviteBusy, setInviteBusy] = useState(false);
@@ -494,9 +520,61 @@ function Party({
   const [mediaError, setMediaError] = useState(false);
   const [buffering, setBuffering] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
+  const [showSourcePicker, setShowSourcePicker] = useState(false);
+  const [draftKind, setDraftKind] = useState<SourceKind>(room.source.kind);
+  const [draftTitle, setDraftTitle] = useState(room.title);
+  const [draftUrl, setDraftUrl] = useState(room.source.url ?? "");
+  const [draftMinutes, setDraftMinutes] = useState(String(Math.round((room.source.durationSeconds ?? 7_200) / 60)));
+  const [sourceFormError, setSourceFormError] = useState("");
+  const [localFile, setLocalFile] = useState<{ name: string; url: string } | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const lastRevision = useRef(room.revision);
+  const prevSourceEpochRef = useRef(room.sourceEpoch);
+  const seekDraftRef = useRef<number | null>(null);
+  const metadataLoadedRef = useRef(false);
+  const endedPauseSentRef = useRef(false);
+
+  const sendTyped = useCallback(
+    (command: CommandInput) => send(command),
+    [send],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (localFile?.url) URL.revokeObjectURL(localFile.url);
+    };
+  }, [localFile]);
+
+  useEffect(() => {
+    if (!room.playback.playing) {
+      endedPauseSentRef.current = false;
+    }
+  }, [room.playback.playing]);
+
+  useEffect(() => {
+    if (prevSourceEpochRef.current === room.sourceEpoch) return;
+    prevSourceEpochRef.current = room.sourceEpoch;
+    metadataLoadedRef.current = false;
+    endedPauseSentRef.current = false;
+    seekDraftRef.current = null;
+    setSeekDraft(null);
+    setMediaError(false);
+    setBuffering(false);
+    setAutoplayBlocked(false);
+    setLocalReady(false);
+    setApprovedDirect(null);
+    setLocalFile(null);
+    setLocalPosition(0);
+    setDuration(room.source.durationSeconds ?? 0);
+    setDraftKind(room.source.kind);
+    setDraftUrl(room.source.kind === "direct" || room.source.kind === "netflix" || room.source.kind === "prime" ? (room.source.url ?? "") : "");
+    setDraftMinutes(String(Math.round((room.source.durationSeconds ?? 7_200) / 60)));
+  }, [room.source.durationSeconds, room.source.kind, room.source.url, room.sourceEpoch]);
+
+  useEffect(() => {
+    setDraftTitle(room.title);
+  }, [room.title]);
 
   useEffect(() => {
     if (room.revision >= lastRevision.current) {
@@ -505,40 +583,98 @@ function Party({
     }
   }, [room.members, room.revision, room.viewerId]);
 
+  const hasLocalMedia =
+    room.source.kind === "file"
+      ? Boolean(localFile)
+      : room.source.kind === "direct"
+        ? approvedDirect?.epoch === room.sourceEpoch && approvedDirect?.url === room.source.url
+        : true;
+  const effectiveReady = localReady && hasLocalMedia;
+
   useEffect(() => {
-    const timer = setInterval(() => {
+    if (!connected || !member?.ready || hasLocalMedia) return;
+    setLocalReady(false);
+    sendTyped({ type: "ready", ready: false, sourceEpoch: room.sourceEpoch });
+  }, [connected, hasLocalMedia, member?.ready, room.sourceEpoch, sendTyped]);
+
+  const videoSrc =
+    room.source.kind === "sample"
+      ? SAMPLE_VIDEO_URL
+      : room.source.kind === "direct"
+        ? (member?.ready && effectiveReady ? room.source.url : undefined)
+        : room.source.kind === "file"
+          ? localFile?.url
+          : undefined;
+
+  useEffect(() => {
+    if (isCompanion || videoSrc) return;
+    metadataLoadedRef.current = false;
+    const video = videoRef.current;
+    if (video) {
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+    }
+  }, [isCompanion, videoSrc]);
+
+  useEffect(() => {
+    if (!isCompanion) return;
+    const total = room.source.durationSeconds ?? 7_200;
+    setDuration(total);
+    const updateClock = () => {
+      if (seekDraftRef.current !== null) return;
+      const target = targetPosition(room.playback, Date.now() + clockOffsetRef.current, total, false);
+      setLocalPosition(target);
+      if (room.playback.playing && target >= total && isController && connected && !endedPauseSentRef.current) {
+        if (sendTyped({ type: "pause", controllerEpoch: room.controllerEpoch, position: total })) {
+          endedPauseSentRef.current = true;
+        }
+      }
+    };
+    updateClock();
+    const timer = setInterval(updateClock, 250);
+    return () => clearInterval(timer);
+  }, [connected, isCompanion, isController, room.controllerEpoch, room.playback, room.source.durationSeconds, sendTyped]);
+
+  useEffect(() => {
+    if (isCompanion) return;
+    const syncVideo = () => {
+      if (seekDraftRef.current !== null) return;
       const video = videoRef.current;
       if (!video || !Number.isFinite(video.duration) || !video.duration) return;
       setDuration(video.duration);
+      if (video.seeking) return;
       setLocalPosition(video.currentTime);
-      const target = targetPosition(room.playback, Date.now() + clockOffsetRef.current, video.duration);
+      const target = targetPosition(room.playback, Date.now() + clockOffsetRef.current, video.duration, isSample);
       const drift = target - video.currentTime;
-      if (room.playback.playing && localReady) {
-        if (video.paused) {
-          void video.play().then(() => setAutoplayBlocked(false)).catch(() => setAutoplayBlocked(true));
+      if (!isSample && room.playback.playing && target >= video.duration && isController && connected && !endedPauseSentRef.current) {
+        if (sendTyped({ type: "pause", controllerEpoch: room.controllerEpoch, position: video.duration })) {
+          endedPauseSentRef.current = true;
         }
+      }
+      if (room.playback.playing && effectiveReady && (isSample || target < video.duration)) {
         const correction = correctionFor(drift);
         if (correction.seek) {
           video.currentTime = target;
         }
         video.playbackRate = correction.playbackRate;
+        if (video.paused) {
+          void video.play().then(() => setAutoplayBlocked(false)).catch(() => setAutoplayBlocked(true));
+        }
       } else {
         video.playbackRate = 1;
         if (video.paused === false) video.pause();
         if (Math.abs(drift) > 0.25) video.currentTime = target;
       }
-    }, 750);
+    };
+    syncVideo();
+    const timer = setInterval(syncVideo, 500);
     return () => clearInterval(timer);
-  }, [localReady, room.playback.anchorServerTime, room.playback.playing, room.playback.position]);
+  }, [connected, duration, effectiveReady, isCompanion, isController, isSample, room.controllerEpoch, room.playback, sendTyped]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [room.chat.length]);
-
-  const sendTyped = useCallback(
-    (command: CommandInput) => send(command),
-    [send],
-  );
 
   const copyInvite = async () => {
     setInviteBusy(true);
@@ -572,7 +708,118 @@ function Party({
     if (room.pendingOffer) sendTyped({ type: "acceptControl", offerId: room.pendingOffer.id });
   };
 
+  const selectLocalVideo = (event: ChangeEvent<HTMLInputElement>) => {
+    const selected = event.target.files?.[0];
+    event.currentTarget.value = "";
+    if (!selected) return;
+    metadataLoadedRef.current = false;
+    setMediaError(false);
+    setDuration(0);
+    setLocalPosition(0);
+    setLocalFile({ name: selected.name, url: URL.createObjectURL(selected) });
+  };
+
+  const markReady = (approveDirectUrl?: string) => {
+    if (!connected) return;
+    if (!sendTyped({ type: "ready", ready: true, sourceEpoch: room.sourceEpoch })) return;
+    if (approveDirectUrl) {
+      setApprovedDirect({ epoch: room.sourceEpoch, url: approveDirectUrl });
+    }
+    setLocalReady(true);
+    if (!isCompanion && room.playback.playing && metadataLoadedRef.current) {
+      void videoRef.current?.play().then(() => setAutoplayBlocked(false)).catch(() => setAutoplayBlocked(true));
+    }
+  };
+
+  const applySourceChange = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSourceFormError("");
+    const parsedTitle = parseScreeningTitle(draftTitle);
+    if (!parsedTitle) {
+      setSourceFormError("Enter a screening title up to 60 letters, numbers, or common punctuation.");
+      return;
+    }
+    const minutes = Number(draftMinutes);
+    if ((draftKind === "netflix" || draftKind === "prime") && (!Number.isInteger(minutes) || minutes < 1 || minutes > 600)) {
+      setSourceFormError("Enter a runtime between 1 and 600 minutes.");
+      return;
+    }
+    const trimmedUrl = draftUrl.trim();
+    try {
+      resolveRoomSource({
+        kind: draftKind,
+        label: parsedTitle,
+        ...(trimmedUrl ? { url: trimmedUrl } : {}),
+        ...(draftKind === "netflix" || draftKind === "prime" ? { durationMinutes: minutes } : {}),
+      });
+    } catch (error) {
+      setSourceFormError(error instanceof SourceValidationError ? error.message : "Check the screening source details.");
+      return;
+    }
+
+    if (
+      sendTyped({
+        type: "setSource",
+        controllerEpoch: room.controllerEpoch,
+        kind: draftKind,
+        title: parsedTitle,
+        ...(trimmedUrl && (draftKind === "direct" || draftKind === "netflix" || draftKind === "prime") ? { url: trimmedUrl } : {}),
+        ...(draftKind === "netflix" || draftKind === "prime" ? { durationMinutes: minutes } : {}),
+      })
+    ) {
+      setShowSourcePicker(false);
+    }
+  };
+
+  const currentAuthoritativePosition = () => {
+    if (isCompanion) {
+      return targetPosition(
+        room.playback,
+        Date.now() + clockOffsetRef.current,
+        duration || (room.source.durationSeconds ?? 7_200),
+        false,
+      );
+    }
+    if (metadataLoadedRef.current && videoRef.current) {
+      return videoRef.current.currentTime;
+    }
+    return targetPosition(room.playback, Date.now() + clockOffsetRef.current, duration, isSample);
+  };
+
+  const commitSeek = () => {
+    const pending = seekDraftRef.current;
+    if (pending === null) return;
+    seekDraftRef.current = null;
+    setSeekDraft(null);
+    setLocalPosition(pending);
+    sendTyped({ type: "seek", controllerEpoch: room.controllerEpoch, position: pending });
+  };
+
+  const cancelSeek = () => {
+    seekDraftRef.current = null;
+    setSeekDraft(null);
+  };
+
+  const nudgeBy = (deltaSeconds: number) => {
+    if (!isController || !effectiveReady || !connected || !duration || (!isCompanion && mediaError)) return;
+    const next = Math.max(0, Math.min(duration, currentAuthoritativePosition() + deltaSeconds));
+    if (videoRef.current && !isCompanion && metadataLoadedRef.current) videoRef.current.currentTime = next;
+    setLocalPosition(next);
+    sendTyped({ type: "seek", controllerEpoch: room.controllerEpoch, position: next });
+  };
+
   const currentTime = seekDraft ?? localPosition;
+  const directHost = room.source.kind === "direct" ? sourceHostname(room.source.url) : "";
+  const sourceBadge =
+    room.source.kind === "netflix"
+      ? "NETFLIX · SEPARATE-TAB CLOCK"
+      : room.source.kind === "prime"
+        ? "PRIME VIDEO · SEPARATE-TAB CLOCK"
+        : room.source.kind === "file"
+          ? "LOCAL FILE · AUTO-SYNC"
+          : room.source.kind === "direct"
+            ? `HTTPS VIDEO · AUTO-SYNC${directHost ? ` (${directHost})` : ""}`
+            : "CC0 SAMPLE · AUTO-SYNC";
 
   return (
     <main className="party-shell">
@@ -615,59 +862,317 @@ function Party({
             {isController ? <span className="you-hold-it"><Crown size={13} /> YOU HAVE THE REMOTE</span> : <button className="request-remote" onClick={() => sendTyped({ type: "requestControl" })}>Ask for it <ArrowRight size={13} /></button>}
           </div>
 
-          <div className="video-frame">
-            <video
-              ref={videoRef}
-              src={SAMPLE_VIDEO}
-              muted={muted}
-              playsInline
-              loop
-              preload="metadata"
-              onLoadedMetadata={(event) => {
-                setDuration(event.currentTarget.duration);
-                setLocalPosition(event.currentTarget.currentTime);
-              }}
-              onError={() => setMediaError(true)}
-              onWaiting={() => setBuffering(true)}
-              onPlaying={() => setBuffering(false)}
-              onTimeUpdate={(event) => {
-                setLocalPosition(event.currentTarget.currentTime);
-                if (seekDraft === null) setSeekDraft(null);
-              }}
-              aria-label="Rights-cleared sample screening"
-            />
-            <div className="video-caption">
-              <span><span className="cc0-badge">CC0</span> SAMPLE SCREENING</span>
-              <span>NOT A PROVIDER STREAM</span>
+          <div className="source-strip">
+            <div className="source-summary">
+              <span className="source-kicker">{isCompanion ? <Tv size={13} /> : room.source.kind === "file" ? <FolderOpen size={13} /> : room.source.kind === "direct" ? <Link2 size={13} /> : <Film size={13} />} NOW SCREENING</span>
+              <strong>{sourceBadge}</strong>
             </div>
-            {mediaError && (
-              <div className="media-error" role="alert">
-                <Film size={19} />
-                <strong>The sample clip couldn’t load.</strong>
-                <span>Check your connection and reload. We haven’t marked your playback as in sync.</span>
-              </div>
+            {isController ? (
+              <button
+                type="button"
+                className="source-toggle"
+                aria-expanded={showSourcePicker}
+                onClick={() => {
+                  setSourceFormError("");
+                  setShowSourcePicker((open) => !open);
+                }}
+              >
+                <SlidersHorizontal size={13} /> {showSourcePicker ? "Close setup" : "Choose source"}
+              </button>
+            ) : externalHref ? (
+              <a className="source-toggle source-external-chip" href={externalHref} target="_blank" rel="noopener noreferrer">
+                Open {providerTitle} <ExternalLink size={12} />
+              </a>
+            ) : (
+              <span className="source-hint">Remote holder sets source</span>
             )}
-            {buffering && !mediaError && <div className="buffering-status" role="status">Buffering your copy…</div>}
-            {!localReady && (
-              <div className="video-gate">
-                <span className="gate-symbol"><Headphones size={18} /></span>
-                <p>Get comfy. We’ll wait until you’re ready.</p>
-                <button onClick={() => {
-                  setLocalReady(true);
-                  sendTyped({ type: "ready", ready: true });
-                  if (room.playback.playing) {
-                    void videoRef.current?.play().then(() => setAutoplayBlocked(false)).catch(() => setAutoplayBlocked(true));
-                  }
-                }}>I’m ready <ArrowRight size={15} /></button>
+          </div>
+
+          {showSourcePicker && isController && (
+            <form className="source-drawer" onSubmit={applySourceChange}>
+              <div className="source-tabs" role="group" aria-label="Screening source mode">
+                {([
+                  { kind: "netflix", title: "Netflix", sub: "Separate tab" },
+                  { kind: "prime", title: "Prime Video", sub: "Separate tab" },
+                  { kind: "file", title: "Local file", sub: "Auto-sync" },
+                  { kind: "direct", title: "HTTPS video", sub: "Auto-sync" },
+                  { kind: "sample", title: "CC0 Sample", sub: "Instant demo" },
+                ] as const).map((option) => (
+                  <button
+                    key={option.kind}
+                    type="button"
+                    className={`source-tab ${draftKind === option.kind ? "is-active" : ""}`}
+                    onClick={() => {
+                      setDraftKind(option.kind);
+                      setSourceFormError("");
+                      if (option.kind === "netflix" && !draftUrl.includes("netflix.com")) setDraftUrl("");
+                      if (option.kind === "prime" && !draftUrl.includes("primevideo.com") && !draftUrl.includes("amazon.")) setDraftUrl("");
+                      if (option.kind === "direct" && (draftUrl.includes("netflix.com") || draftUrl.includes("primevideo.com"))) setDraftUrl("");
+                    }}
+                  >
+                    <strong>{option.title}</strong>
+                    <span>{option.sub}</span>
+                  </button>
+                ))}
               </div>
-            )}
-            {autoplayBlocked && localReady && (
-              <div className="autoplay-gate" role="status">
-                <span>Tap once to let your browser start playback.</span>
-                <button onClick={() => {
-                  void videoRef.current?.play().then(() => setAutoplayBlocked(false)).catch(() => setAutoplayBlocked(true));
-                }}>Enable playback <Play size={14} /></button>
+
+              <div className="source-fields">
+                <label className="source-field">
+                  <span>SCREENING TITLE</span>
+                  <input
+                    value={draftTitle}
+                    onChange={(event) => setDraftTitle(event.target.value)}
+                    maxLength={60}
+                    placeholder="Tonight's screening"
+                    required
+                  />
+                </label>
+
+                {(draftKind === "netflix" || draftKind === "prime") && (
+                  <>
+                    <label className="source-field">
+                      <span>OFFICIAL {draftKind === "netflix" ? "NETFLIX" : "PRIME VIDEO"} LINK (OPTIONAL)</span>
+                      <input
+                        value={draftUrl}
+                        onChange={(event) => setDraftUrl(event.target.value)}
+                        maxLength={500}
+                        placeholder={draftKind === "netflix" ? "https://www.netflix.com/title/..." : "https://www.primevideo.com/detail/..."}
+                      />
+                    </label>
+                    <label className="source-field source-field-compact">
+                      <span>RUNTIME (MIN)</span>
+                      <input
+                        type="number"
+                        min="1"
+                        max="600"
+                        value={draftMinutes}
+                        onChange={(event) => setDraftMinutes(event.target.value)}
+                        required
+                      />
+                    </label>
+                  </>
+                )}
+
+                {draftKind === "direct" && (
+                  <label className="source-field source-field-wide">
+                    <span>DIRECT HTTPS VIDEO LINK (.MP4 / .WEBM)</span>
+                    <input
+                      value={draftUrl}
+                      onChange={(event) => setDraftUrl(event.target.value)}
+                      maxLength={500}
+                      placeholder="https://example.com/film.mp4"
+                      required
+                    />
+                  </label>
+                )}
               </div>
+
+              <p className="source-drawer-note">
+                {draftKind === "netflix" || draftKind === "prime"
+                  ? `Everyone clicks Open ${draftKind === "netflix" ? "Netflix" : "Prime Video"} to sign into their own account in a separate browser tab, then cues to this room's shared clock. WatchBuddy never collects provider logins or injects scripts into DRM players.`
+                  : draftKind === "file"
+                    ? "Everyone picks their own local MP4 or WebM copy on their device. Nothing is uploaded — WatchBuddy automatically syncs play, pause, seek, and drift."
+                    : draftKind === "direct"
+                      ? "Each viewer streams directly from this public HTTPS URL after clicking ready. Unverified mirror sites (including NetMirror/net11) are blocked."
+                      : "Switches back to the built-in 5-second CC0 flower clip for quick sync and remote-handover testing."}
+              </p>
+
+              {sourceFormError && <p className="source-error" role="alert">{sourceFormError}</p>}
+
+              <div className="source-drawer-actions">
+                <button type="button" className="quiet-button" onClick={() => setShowSourcePicker(false)}>Cancel</button>
+                <button type="submit" className="source-apply-button">Set screening for everyone <ArrowRight size={14} /></button>
+              </div>
+            </form>
+          )}
+
+          <div className={`video-frame ${isCompanion ? "companion-frame" : !effectiveReady ? "is-gated" : ""}`}>
+            {isCompanion ? (
+              <div className="companion-stage">
+                <div className="video-caption companion-caption">
+                  <span><span className="cc0-badge companion-badge">{providerTitle.toUpperCase()}</span> SEPARATE-TAB SIGN-IN</span>
+                  <span>COMPANION CLOCK · MANUAL PLAYER MATCH</span>
+                </div>
+                <div className="companion-grid">
+                  <div className="companion-steps">
+                    <span className="companion-kicker">YOUR OWN SUBSCRIPTION TAB</span>
+                    <h2>Sign in on {providerTitle}, then cue with the room.</h2>
+                    <ol className="companion-list">
+                      <li><span>01</span>Open {providerTitle} in a new browser tab and sign into your own account.</li>
+                      <li><span>02</span>Start the same title and pause at <strong>{formatTime(currentTime)}</strong>.</li>
+                      <li><span>03</span>Check in below — one remote coordinates the shared room clock &amp; cues.</li>
+                    </ol>
+                    <div className="companion-actions">
+                      {externalHref && (
+                        <a className="companion-open" href={externalHref} target="_blank" rel="noopener noreferrer">
+                          Open {providerTitle} &amp; sign in <ExternalLink size={14} />
+                        </a>
+                      )}
+                      {!localReady ? (
+                        <button
+                          type="button"
+                          className="companion-ready"
+                          disabled={!connected}
+                          onClick={() => markReady()}
+                        >
+                          I’m signed in &amp; cued <ArrowRight size={14} />
+                        </button>
+                      ) : (
+                        <span className="companion-cued"><Check size={13} /> Signed in &amp; cued ({readyCount}/{room.members.length} ready)</span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="companion-clock-card" aria-live="polite">
+                    <span className={`companion-state ${room.playback.playing ? "is-playing" : ""}`}>
+                      <span className="companion-dot" />
+                      {room.playback.playing ? "CLOCK RUNNING" : "CLOCK PAUSED"}
+                    </span>
+                    <div className="companion-timecode">{formatTime(currentTime)}</div>
+                    <div className="companion-total">of {formatTime(duration)}</div>
+                    <p className="companion-cue">
+                      {room.playback.playing
+                        ? `Playing now — keep your ${providerTitle} tab at ${formatTime(currentTime)}.`
+                        : `Paused — hold your ${providerTitle} tab at ${formatTime(currentTime)}.`}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <>
+                <video
+                  ref={videoRef}
+                  src={videoSrc}
+                  crossOrigin={room.source.kind === "direct" ? "anonymous" : undefined}
+                  muted={muted}
+                  playsInline
+                  loop={isSample}
+                  preload="metadata"
+                  onLoadedMetadata={(event) => {
+                    metadataLoadedRef.current = true;
+                    setMediaError(false);
+                    const total = event.currentTarget.duration;
+                    setDuration(total);
+                    const initialTarget = targetPosition(
+                      room.playback,
+                      Date.now() + clockOffsetRef.current,
+                      total,
+                      isSample,
+                    );
+                    event.currentTarget.currentTime = initialTarget;
+                    setLocalPosition(initialTarget);
+                  }}
+                  onError={() => {
+                    if (!videoSrc) return;
+                    metadataLoadedRef.current = false;
+                    setMediaError(true);
+                    setBuffering(false);
+                    setLocalReady(false);
+                    setApprovedDirect(null);
+                    if (connected && (localReady || member?.ready)) {
+                      sendTyped({ type: "ready", ready: false, sourceEpoch: room.sourceEpoch });
+                    }
+                  }}
+                  onEnded={() => {
+                    if (!isSample && isController && connected && room.playback.playing && !endedPauseSentRef.current) {
+                      const endPosition = duration || videoRef.current?.duration || room.playback.position;
+                      if (sendTyped({ type: "pause", controllerEpoch: room.controllerEpoch, position: endPosition })) {
+                        endedPauseSentRef.current = true;
+                      }
+                    }
+                  }}
+                  onWaiting={() => setBuffering(true)}
+                  onPlaying={() => setBuffering(false)}
+                  onTimeUpdate={(event) => {
+                    if (seekDraftRef.current === null) {
+                      setLocalPosition(event.currentTarget.currentTime);
+                    }
+                  }}
+                  aria-label={room.source.label}
+                />
+                <div className="video-caption">
+                  <span>
+                    <span className="cc0-badge">{isSample ? "CC0" : room.source.kind === "file" ? "LOCAL" : "HTTPS"}</span>{" "}
+                    {isSample ? "SAMPLE SCREENING" : room.source.kind === "file" ? "LOCAL VIDEO FILE" : directHost.toUpperCase() || "DIRECT VIDEO"}
+                  </span>
+                  <span>AUTO-SYNCED HTML5 PLAYER</span>
+                </div>
+                {buffering && !mediaError && effectiveReady && <div className="buffering-status" role="status">Buffering your copy…</div>}
+                {!effectiveReady && (
+                  <div className="video-gate">
+                    <span className="gate-symbol">{room.source.kind === "file" ? <FolderOpen size={18} /> : <Headphones size={18} />}</span>
+                    {mediaError && (
+                      <span className="gate-error" role="alert">
+                        {room.source.kind === "direct"
+                          ? "This HTTPS video couldn’t load (check CORS and .mp4/.webm support), so we paused your readiness."
+                          : room.source.kind === "file"
+                            ? "That file couldn’t play in your browser (.mp4 or .webm works best). Choose another file."
+                            : "The sample clip couldn’t load. Check your connection and try again."}
+                      </span>
+                    )}
+                    {room.source.kind === "file" ? (
+                      <>
+                        <p>Pick the same video file on your device.</p>
+                        <span className="gate-subnote">Your file stays on your computer — nothing is uploaded.</span>
+                        <div className="gate-actions">
+                          <label className="file-pick-label">
+                            <FolderOpen size={14} /> {localFile ? localFile.name : "Choose video file"}
+                            <input type="file" accept="video/*" onChange={selectLocalVideo} className="visually-hidden" />
+                          </label>
+                          <button
+                            type="button"
+                            disabled={!localFile || mediaError || !connected}
+                            onClick={() => markReady()}
+                          >
+                            I’m ready <ArrowRight size={15} />
+                          </button>
+                        </div>
+                      </>
+                    ) : room.source.kind === "direct" ? (
+                      <>
+                        <p>Stream directly from {directHost || "shared HTTPS link"}?</p>
+                        <span className="gate-subnote">Your browser loads this video directly only after you confirm.</span>
+                        <button
+                          type="button"
+                          disabled={!connected || !room.source.url}
+                          onClick={() => {
+                            setMediaError(false);
+                            if (room.source.url) markReady(room.source.url);
+                          }}
+                        >
+                          {mediaError ? "Retry video & I’m ready" : "Load video & I’m ready"} <ArrowRight size={15} />
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <p>Get comfy. We’ll wait until you’re ready.</p>
+                        <button
+                          type="button"
+                          disabled={!connected}
+                          onClick={() => {
+                            setMediaError(false);
+                            markReady();
+                          }}
+                        >
+                          {mediaError ? "Retry & I’m ready" : "I’m ready"} <ArrowRight size={15} />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+                {autoplayBlocked && effectiveReady && (
+                  <div className="autoplay-gate" role="status">
+                    <span>Tap once to let your browser start playback.</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void videoRef.current?.play().then(() => setAutoplayBlocked(false)).catch(() => setAutoplayBlocked(true));
+                      }}
+                    >
+                      Enable playback <Play size={14} />
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </div>
 
@@ -675,53 +1180,87 @@ function Party({
             <button
               className="play-control"
               aria-label={room.playback.playing ? "Pause for everyone" : "Play for everyone"}
-              disabled={!isController || !localReady || !connected || mediaError}
+              disabled={!isController || !effectiveReady || !connected || (!isCompanion && (mediaError || !duration))}
               onClick={() => {
-                const position = videoRef.current?.currentTime ?? room.playback.position;
+                const currentPos = currentAuthoritativePosition();
                 if (room.playback.playing) {
-                  sendTyped({ type: "pause", controllerEpoch: room.controllerEpoch, position });
+                  sendTyped({ type: "pause", controllerEpoch: room.controllerEpoch, position: currentPos });
                 } else {
-                  sendTyped({ type: "play", controllerEpoch: room.controllerEpoch, position });
+                  const restartAtZero = !isSample && duration > 0 && currentPos >= duration - 0.25;
+                  const startPos = restartAtZero ? 0 : currentPos;
+                  if (restartAtZero) {
+                    if (videoRef.current && !isCompanion) videoRef.current.currentTime = 0;
+                    setLocalPosition(0);
+                  }
+                  sendTyped({ type: "play", controllerEpoch: room.controllerEpoch, position: startPos });
                 }
               }}
             >
               {room.playback.playing ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
             </button>
+            {duration >= 20 && (
+              <>
+                <button
+                  type="button"
+                  className="nudge-control"
+                  aria-label="Rewind 15 seconds"
+                  disabled={!isController || !effectiveReady || !connected || (!isCompanion && mediaError)}
+                  onClick={() => nudgeBy(-15)}
+                >
+                  <RotateCcw size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="nudge-control"
+                  aria-label="Forward 15 seconds"
+                  disabled={!isController || !effectiveReady || !connected || (!isCompanion && mediaError)}
+                  onClick={() => nudgeBy(15)}
+                >
+                  <RotateCw size={14} />
+                </button>
+              </>
+            )}
             <span className="time-readout">{formatTime(currentTime)}</span>
             <input
               className="seek-range"
               type="range"
               min="0"
               max={Math.max(duration, 1)}
-              step="0.1"
+              step={isCompanion ? "1" : "0.1"}
               value={Math.min(currentTime, Math.max(duration, 1))}
-              aria-label="Seek everyone’s video"
-              disabled={!isController || !localReady || !connected || !duration || mediaError}
+              aria-label={isCompanion ? "Seek shared companion clock" : "Seek everyone’s video"}
+              disabled={!isController || !effectiveReady || !connected || !duration || (!isCompanion && mediaError)}
               onChange={(event) => {
                 const position = Number(event.target.value);
+                seekDraftRef.current = position;
                 setSeekDraft(position);
-                if (videoRef.current) videoRef.current.currentTime = position;
+                if (videoRef.current && !isCompanion && metadataLoadedRef.current) {
+                  videoRef.current.currentTime = position;
+                }
               }}
-              onPointerUp={() => {
-                if (seekDraft !== null) sendTyped({ type: "seek", controllerEpoch: room.controllerEpoch, position: seekDraft });
-                setSeekDraft(null);
-              }}
-              onKeyUp={() => {
-                if (seekDraft !== null) sendTyped({ type: "seek", controllerEpoch: room.controllerEpoch, position: seekDraft });
-                setSeekDraft(null);
-              }}
-              onBlur={() => {
-                if (seekDraft !== null) sendTyped({ type: "seek", controllerEpoch: room.controllerEpoch, position: seekDraft });
-                setSeekDraft(null);
-              }}
+              onPointerUp={commitSeek}
+              onPointerCancel={cancelSeek}
+              onKeyUp={commitSeek}
+              onBlur={commitSeek}
             />
             <span className="time-readout">{formatTime(duration)}</span>
-            <button className="sound-control" onClick={() => setMuted((value) => !value)} aria-label={muted ? "Unmute sample video" : "Mute sample video"}>
-              {muted ? <VolumeX size={17} /> : <Volume2 size={17} />}
-            </button>
+            {!isCompanion && (
+              <button className="sound-control" onClick={() => setMuted((value) => !value)} aria-label={muted ? "Unmute video" : "Mute video"}>
+                {muted ? <VolumeX size={17} /> : <Volume2 size={17} />}
+              </button>
+            )}
             {!isController && <span className="controls-note"><LockKeyhole size={12} /> Ask for the remote to control</span>}
           </div>
-          <p className="source-note"><CircleHelp size={13} /> Demo uses a CC0 sample clip. Subscription services open separately and need your own access.</p>
+          <p className="source-note">
+            <CircleHelp size={13} />{" "}
+            {isCompanion
+              ? `Each viewer signs into ${providerTitle} in their own browser tab. WatchBuddy syncs this shared room clock, cues, and remote — automatic DRM player control requires an official partner API.`
+              : room.source.kind === "file"
+                ? "Each viewer plays their own local video file (never uploaded). WatchBuddy automatically syncs play, pause, seek, and drift."
+                : room.source.kind === "direct"
+                  ? "Each browser streams directly from the shared HTTPS link. WatchBuddy only syncs the remote."
+                  : "Playing the built-in CC0 sample clip. Use “Choose source” above for Netflix/Prime separate-tab sign-in + companion sync, a local video file, or an HTTPS video link."}
+          </p>
 
           {notice && <div className="party-notice" role="status"><span>{notice}</span><button aria-label="Dismiss message" onClick={() => onNotice("")}><X size={14} /></button></div>}
           {manualInvite && (

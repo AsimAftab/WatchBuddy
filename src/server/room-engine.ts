@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ChatMessage, ClientCommand, MemberView, RoomSnapshot } from "../shared/protocol.js";
+import { resolveRoomSource, SourceValidationError, type RoomSource } from "../shared/source.js";
 
 export interface RoomMember extends MemberView {
   sessionKey: string;
@@ -9,6 +10,8 @@ export interface RoomMember extends MemberView {
 export interface RoomState {
   id: string;
   title: string;
+  source: RoomSource;
+  sourceEpoch: number;
   lastActivityAt: number;
   ownerId: string;
   controllerId: string | null;
@@ -38,8 +41,13 @@ export class DomainError extends Error {
 }
 
 export function currentPosition(room: RoomState, now: number): number {
-  if (!room.playback.playing) return room.playback.position;
-  return room.playback.position + Math.max(0, now - room.playback.anchorServerTime) / 1000;
+  const raw = room.playback.playing
+    ? room.playback.position + Math.max(0, now - room.playback.anchorServerTime) / 1000
+    : room.playback.position;
+  if (room.source.durationSeconds && room.source.durationSeconds > 0) {
+    return Math.min(raw, room.source.durationSeconds);
+  }
+  return raw;
 }
 
 export function createSnapshot(room: RoomState, viewerId: string, now: number): RoomSnapshot {
@@ -49,6 +57,8 @@ export function createSnapshot(room: RoomState, viewerId: string, now: number): 
   return {
     id: room.id,
     title: room.title,
+    source: room.source,
+    sourceEpoch: room.sourceEpoch,
     ownerId: room.ownerId,
     viewerId,
     controllerId: room.controllerId,
@@ -100,29 +110,65 @@ export function applyCommand(
   }
 
   const isController = room.controllerId === actorId;
-  const requireController = (epoch: number) => {
+  const requireControllerAuthority = (epoch: number) => {
     if (!isController) throw new DomainError("not_controller", "Ask the current host to pass you the remote.");
     if (room.controllerEpoch !== epoch) throw new DomainError("stale_control", "The remote changed hands. Try again.");
+  };
+  const requireController = (epoch: number) => {
+    requireControllerAuthority(epoch);
     if (!actor.ready) throw new DomainError("not_ready", "Mark yourself ready before using the remote.");
   };
+  const boundedPosition = (position: number) =>
+    room.source.durationSeconds && room.source.durationSeconds > 0
+      ? Math.min(position, room.source.durationSeconds)
+      : position;
 
   switch (command.type) {
     case "ready":
+      if (command.ready && command.sourceEpoch !== undefined && command.sourceEpoch !== room.sourceEpoch) {
+        throw new DomainError("stale_source", "The screening source changed. Confirm readiness for the new source.");
+      }
       actor.ready = command.ready;
       if (!actor.ready && room.pendingOffer?.toId === actorId) room.pendingOffer = null;
       break;
     case "play":
       requireController(command.controllerEpoch);
-      room.playback = { position: command.position, playing: true, anchorServerTime: now };
+      room.playback = { position: boundedPosition(command.position), playing: true, anchorServerTime: now };
       break;
     case "pause":
       requireController(command.controllerEpoch);
-      room.playback = { position: command.position, playing: false, anchorServerTime: now };
+      room.playback = { position: boundedPosition(command.position), playing: false, anchorServerTime: now };
       break;
     case "seek":
       requireController(command.controllerEpoch);
-      room.playback = { ...room.playback, position: command.position, anchorServerTime: now };
+      room.playback = { ...room.playback, position: boundedPosition(command.position), anchorServerTime: now };
       break;
+    case "setSource": {
+      requireControllerAuthority(command.controllerEpoch);
+      try {
+        room.source = resolveRoomSource({
+          kind: command.kind,
+          ...(command.title ? { label: command.title } : {}),
+          ...(command.url ? { url: command.url } : {}),
+          ...(command.durationMinutes ? { durationMinutes: command.durationMinutes } : {}),
+        });
+      } catch (error) {
+        if (error instanceof SourceValidationError) {
+          throw new DomainError("invalid_source", error.message);
+        }
+        throw error;
+      }
+      if (command.title) {
+        room.title = command.title;
+      }
+      room.sourceEpoch += 1;
+      room.playback = { position: 0, playing: false, anchorServerTime: now };
+      room.pendingOffer = null;
+      for (const participant of room.members.values()) {
+        participant.ready = false;
+      }
+      break;
+    }
     case "requestControl":
       room.requestedBy = actorId;
       break;

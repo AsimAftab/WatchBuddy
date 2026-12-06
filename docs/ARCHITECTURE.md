@@ -70,7 +70,7 @@ Room state includes: room ID, creator ID, controller ID, controller epoch, state
 
 All envelopes carry a schema version. Commands include `commandId`, `roomId`, `expectedRevision`, `controllerEpoch` where applicable, a validated action/payload, and a client correlation ID. Identity is derived from the authenticated connection/session, never that payload.
 
-Initial commands: join/leave, ready/status, play, pause, seek, request-control, offer-control, accept-control, cancel-handover, reclaim-control, snapshot, chat, reaction, lock-room, revoke-invite, remove-member, end-room.
+Initial commands: join/leave, ready/status, play, pause, seek, set-source, request-control, offer-control, accept-control, cancel-handover, reclaim-control, snapshot, chat, reaction, lock-room, revoke-invite, remove-member, end-room.
 
 - Controller play/pause/seek is accepted only against the current epoch and an appropriate revision.
 - Reject stale transitions with a structured conflict and current snapshot; do not blindly retry a seek or handover.

@@ -6,7 +6,13 @@ A private movie night with friends: synchronized playback, one controller, and a
 
 **Temporary Azure educational preview:** https://wb-edu-preview-7c3921.azurewebsites.net
 
-The preview supports one room of up to five people, a synchronized CC0 sample, chat, and controller handover. The local version supports six people per room. Removing a guest revokes the shared invite. Rooms are held in memory and disappear when the server restarts. Netflix and Prime Video are not integrated; NetMirror/net11 are excluded.
+The preview supports one room of up to five people (six locally), chat, single-controller playback handover, and five screening modes:
+- **Netflix & Prime Video companion mode:** shares an official `netflix.com` or `primevideo.com` link so each viewer signs into their own subscription in a separate browser tab and follows the room's synchronized cue clock & remote. (Automatic DRM player control is not implemented because neither provider exposes a public consumer playback API.)
+- **Local video file (auto-sync):** each viewer selects their own local `.mp4`/`.webm` copy (`blob:` URL, never uploaded) with automatic play, pause, seek, and drift correction.
+- **Direct HTTPS video (auto-sync):** each browser streams directly from a shared public `https://` media link after explicit viewer confirmation.
+- **Built-in CC0 sample (auto-sync):** instant demo clip.
+
+Removing a guest revokes the shared invite. Rooms are held in memory and disappear when the server restarts. NetMirror/net11 remain excluded.
 
 The preview uses a single Azure App Service F1 instance in Central India. F1 compute is free but has quotas and no SLA; other Azure usage, including bandwidth beyond shared allowances, may incur charges. This is a temporary test, not a production release.
 

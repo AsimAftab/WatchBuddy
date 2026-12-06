@@ -299,6 +299,48 @@ test("private rooms authorize invites, sessions, control, admission and websocke
     });
     assert.equal(replacementJoin.status, 200);
 
+    const rejectedMirrorId = randomUUID();
+    const rejectedMirror = nextMessage(
+      hostSocket,
+      "excluded mirror source rejection",
+      (message) => message.type === "error" && message.commandId === rejectedMirrorId,
+    );
+    hostSocket.send(JSON.stringify({
+      type: "setSource",
+      commandId: rejectedMirrorId,
+      controllerEpoch: reclaimed.snapshot.controllerEpoch,
+      kind: "direct",
+      url: "https://net11.cc/video.mp4",
+    }));
+    const rejectedMirrorMsg = await rejectedMirror;
+    assert.equal(rejectedMirrorMsg.type, "error");
+    if (rejectedMirrorMsg.type === "error") assert.equal(rejectedMirrorMsg.code, "invalid_source");
+
+    const sourceSwitched = nextMessage(
+      guestSocket,
+      "prime companion source broadcast",
+      (message) =>
+        message.type === "snapshot" &&
+        message.snapshot.source.kind === "prime" &&
+        message.snapshot.title === "Prime Night",
+    );
+    hostSocket.send(JSON.stringify({
+      type: "setSource",
+      commandId: randomUUID(),
+      controllerEpoch: reclaimed.snapshot.controllerEpoch,
+      kind: "prime",
+      title: "Prime Night",
+      url: "https://www.primevideo.com/detail/0H3DDB4KBJFNDCKKLHNRLRLVKQ",
+      durationMinutes: 115,
+    }));
+    const primeSnapshot = await sourceSwitched;
+    assert.equal(primeSnapshot.type, "snapshot");
+    if (primeSnapshot.type === "snapshot") {
+      assert.equal(primeSnapshot.snapshot.source.syncMode, "companion");
+      assert.equal(primeSnapshot.snapshot.playback.playing, false);
+      assert.equal(primeSnapshot.snapshot.members.every((person) => !person.ready), true);
+    }
+
     const expiredSessionMessage = nextMessage(hostSocket, "expired websocket session rejection", (message) =>
       message.type === "error" && message.code === "session_expired");
     const hostSocketClosed = once(hostSocket, "close");

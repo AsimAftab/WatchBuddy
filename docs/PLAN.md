@@ -139,7 +139,7 @@ Exit per provider:
 
 If blocked: retain lawful HTML5 parties and document the provider as unavailable. Do not substitute a mirror or bypass.
 
-Status: no provider adapter is integrated or marketed as supported. Further release work depends on provider permission and real authorized accounts; see [Netflix #4](https://github.com/AsimAftab/WatchBuddy/issues/4) and [Prime Video #5](https://github.com/AsimAftab/WatchBuddy/issues/5).
+Status: separate-tab companion clock mode is available for official Netflix and Prime Video links (each viewer signs in on the provider's own site in a separate tab and matches the shared room clock). Automatic provider-player control is not implemented or marketed as supported pending an authorized provider API/interface and real-account validation; see [Netflix #4](https://github.com/AsimAftab/WatchBuddy/issues/4) and [Prime Video #5](https://github.com/AsimAftab/WatchBuddy/issues/5).
 
 ### Phase 4 - Cost-controlled Azure private pilot
 

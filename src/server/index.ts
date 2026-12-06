@@ -9,8 +9,10 @@ import { z } from "zod";
 import {
   clientCommandSchema,
   roomNameSchema,
+  roomTitleSchema,
   type ServerMessage,
 } from "../shared/protocol.js";
+import { DEFAULT_ROOM_SOURCE } from "../shared/source.js";
 import {
   addMember,
   applyCommand,
@@ -32,7 +34,7 @@ const BODY_LIMIT = 8_192;
 const DIST_DIR = resolve(process.cwd(), "dist");
 const createRoomSchema = z.object({
   displayName: roomNameSchema,
-  title: roomNameSchema.optional().default("Tonight's screening"),
+  title: roomTitleSchema.optional().default("Tonight's screening"),
 });
 const joinRoomSchema = z.object({
   invite: z.string().min(1).max(200),
@@ -287,6 +289,8 @@ function makeRoom(id: string, title: string, ownerId: string, sessionKey: string
   const room: RoomState = {
     id,
     title,
+    source: { ...DEFAULT_ROOM_SOURCE },
+    sourceEpoch: 0,
     ownerId,
     controllerId: ownerId,
     controllerEpoch: 0,
@@ -394,6 +398,7 @@ function handleSocketMessage(socket: WebSocket, connection: Connection, payload:
     if (command.type === "play" || command.type === "pause" || command.type === "seek") {
       memberRateLimit(connection, "playback", 30, 60_000);
     }
+    if (command.type === "setSource") memberRateLimit(connection, "source", 10, 60_000);
 
     const result = applyCommand(room, connection.memberId, command, Date.now());
     if (command.type === "removeMember") invites.delete(room.inviteDigest);
@@ -550,7 +555,7 @@ function serveStatic(req: IncomingMessage, res: ServerResponse): void {
     "Content-Type": types[extname(path)] ?? "application/octet-stream",
     "Cache-Control": path.endsWith("index.html") ? "no-cache" : "public, max-age=31536000, immutable",
     "Content-Security-Policy":
-      "default-src 'self'; connect-src 'self' ws: wss:; media-src 'self' https://interactive-examples.mdn.mozilla.net; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'",
+      "default-src 'self'; connect-src 'self' ws: wss:; media-src 'self' https: blob:; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
@@ -608,7 +613,24 @@ export function createAppServer(): Server {
         };
         const memberKey = `${room.id}:${member.id}`;
         const previous = memberSockets.get(memberKey);
-        if (previous && previous !== webSocket) previous.close(4001, "Reconnected in another tab");
+        if (previous && previous !== webSocket) {
+          previous.close(4001, "Reconnected in another tab");
+          if (member.ready) {
+            member.ready = false;
+            if (room.pendingOffer?.toId === member.id || room.pendingOffer?.fromId === member.id) {
+              room.pendingOffer = null;
+            }
+            if (room.controllerId === member.id && room.playback.playing) {
+              const switchedAt = Date.now();
+              room.playback = {
+                position: currentPosition(room, switchedAt),
+                playing: false,
+                anchorServerTime: switchedAt,
+              };
+            }
+            room.revision += 1;
+          }
+        }
         memberSockets.set(memberKey, webSocket);
         connections.set(webSocket, connection);
         member.connected = true;
