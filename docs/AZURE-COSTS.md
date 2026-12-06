@@ -4,11 +4,11 @@ Planning sources checked on 2026-12-06 UTC. Prices, region availability, subscri
 
 ## Spending boundary
 
-**Current authorization: no Azure resources provisioned and no paid resources.**
+**Temporary educational preview:** the owner authorized provisioning. One Linux App Service F1 plan and one web app were deployed in a dedicated resource group in Central India; no paid SKU or other service was provisioned.
 
-Local development has zero Azure spend. The proposed cloud pilot is not guaranteed to cost zero: storage, transactions, diagnostics, bandwidth, and shared subscription allowances can create charges even when the main services have a free tier.
+F1 compute is free, but the preview is not guaranteed to cost zero: bandwidth and shared subscription allowances can create charges. F1 permits five WebSocket connections total, so the preview is limited to one room of five; CPU and bandwidth quotas can stop the app until reset. It has no SLA and rooms disappear on restart. The preview is separate from the durable Azure pilot proposed below.
 
-Before cloud work, record the approved subscription, region, amount/currency, resource/SKU allowlist, tags, and an itemized estimate. Do not publish subscription IDs or billing details in this public repository.
+Before expanding beyond this free-tier preview, record the approved subscription, region, amount/currency, resource/SKU allowlist, tags, and an itemized estimate. Do not publish subscription IDs or billing details in this public repository.
 
 ## Proposed pilot resources
 

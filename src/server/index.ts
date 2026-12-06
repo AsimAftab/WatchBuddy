@@ -24,8 +24,6 @@ import { isSessionExpired, SESSION_TTL_MS } from "./session-policy.js";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const HOST = process.env.HOST ?? (process.env.NODE_ENV === "production" ? "0.0.0.0" : "127.0.0.1");
-const MAX_ROOMS = 25;
-const ROOM_CAPACITY = 6;
 const ROOM_LIFETIME_MS = 4 * 60 * 60 * 1000;
 const INVITE_LIFETIME_MS = 2 * 60 * 60 * 1000;
 const IDLE_ROOM_MS = 10 * 60 * 1000;
@@ -426,7 +424,11 @@ function handleSocketMessage(socket: WebSocket, connection: Connection, payload:
   }
 }
 
-async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
+async function route(
+  req: IncomingMessage,
+  res: ServerResponse,
+  config: { roomCapacity: number; maxRooms: number },
+): Promise<void> {
   validateOrigin(req);
   const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
   const now = Date.now();
@@ -436,9 +438,14 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     return;
   }
 
+  if (req.method === "GET" && url.pathname === "/api/config") {
+    sendJson(res, 200, { roomCapacity: config.roomCapacity });
+    return;
+  }
+
   if (req.method === "POST" && url.pathname === "/api/rooms") {
     rateLimit(`create:${clientIp(req)}`, 5, 60 * 60_000);
-    if (rooms.size >= MAX_ROOMS) throw new HttpError(503, "capacity", "The local screening server is full. Try again later.");
+    if (rooms.size >= config.maxRooms) throw new HttpError(503, "capacity", "The screening server is full. Try again later.");
     const parsedBody = createRoomSchema.safeParse(await readJson(req));
     if (!parsedBody.success) throw new HttpError(400, "invalid_input", "Use a name with up to 24 letters, numbers, spaces, apostrophes, or hyphens.");
     const { displayName, title } = parsedBody.data;
@@ -470,7 +477,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     let member = [...room.members.values()].find((candidate) => candidate.sessionKey === session.key);
     if (!member) {
       if (room.locked) throw new HttpError(403, "room_locked", "The host has closed this screening to new guests.");
-      if (room.members.size >= ROOM_CAPACITY) throw new HttpError(409, "room_full", "This screening is full (six people).");
+      if (room.members.size >= config.roomCapacity) throw new HttpError(409, "room_full", `This screening is full (${config.roomCapacity} people).`);
       member = addMember(room, randomUUID(), displayName, session.key, now);
     } else {
       member.name = displayName;
@@ -561,9 +568,11 @@ function serveStatic(req: IncomingMessage, res: ServerResponse): void {
 }
 
 export function createAppServer(): Server {
+  const previewMode = process.env.WATCHBUDDY_PREVIEW === "1";
+  const config = { roomCapacity: previewMode ? 5 : 6, maxRooms: previewMode ? 1 : 25 };
   const server = createServer((req, res) => {
     if (req.url?.startsWith("/api/")) {
-      void route(req, res).catch((error: unknown) => {
+      void route(req, res, config).catch((error: unknown) => {
         if (error instanceof HttpError) {
           sendJson(res, error.status, { error: error.code, message: error.message });
           return;

@@ -1,6 +1,6 @@
 # Proposed architecture
 
-The local MVP below is implemented. The Azure topology remains a proposal and has not been built or deployed. The local service is a single process with in-memory rooms; do not scale it horizontally or represent it as a cloud-ready system.
+The MVP below is implemented. A temporary Azure App Service F1 preview runs the same single-process, in-memory server with one room and five seats. The durable Azure topology below remains a proposal and has not been built. Do not scale the preview horizontally or represent it as a production cloud system.
 
 ## Components
 

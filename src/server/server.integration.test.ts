@@ -66,6 +66,9 @@ test("private rooms authorize invites, sessions, control, admission and websocke
   const sockets: WebSocket[] = [];
 
   try {
+    const config = await fetch(`${baseUrl}/api/config`);
+    assert.deepEqual(await config.json(), { roomCapacity: 6 });
+
     const rejectedOrigin = await fetch(`${baseUrl}/api/rooms`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: "https://attacker.example" },

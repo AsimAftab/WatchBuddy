@@ -162,7 +162,7 @@ Exit:
 
 If the selected Azure combination cannot stay inside the approved envelope, stop at local MVP and present a revised estimate. "Free compute" is not permission to provision metered storage.
 
-Status: not deployed. Local single-process memory is not durable or horizontally scalable. Azure requires a named subscription, region, exact resource/SKU allowance, and limit before implementation or provisioning; see [Azure issue #6](https://github.com/AsimAftab/WatchBuddy/issues/6).
+Status: a temporary, single-instance App Service F1 educational preview is available at https://wb-edu-preview-7c3921.azurewebsites.net. It is limited to one room and five people, not the six-seat durable pilot. The proposed Azure transport and durable state have not been implemented; see [Azure issue #6](https://github.com/AsimAftab/WatchBuddy/issues/6).
 
 ### Phase 5 - Hardening and optional expansion
 
@@ -199,7 +199,7 @@ After implementation phases, run a separate security review and bug-elimination 
 
 ## 7. Decisions requiring approval
 
-- Before Azure: name the subscription and region, approve each resource and its SKU, and set an amount/currency for all metered dependencies.
+- Before expanding the temporary F1 preview: name the subscription and region, approve each resource and its SKU, and set an amount/currency for all metered dependencies.
 - Before subscription-provider release: resolve terms/permission and verify real-account compatibility.
 - Before public launch or voice/video: approve separate product, safety, scale, and cost plans.
 

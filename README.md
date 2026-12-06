@@ -4,9 +4,11 @@ A private movie night with friends: synchronized playback, one controller, and a
 
 ## Current status
 
-**Local MVP: implemented and verified. Not deployed.**
+**Temporary Azure educational preview:** https://wb-edu-preview-7c3921.azurewebsites.net
 
-Create a private six-person room, invite guests, watch a synchronized CC0 sample, chat, and pass/reclaim one controller. Removing a guest revokes the shared invite. Rooms are held in memory and disappear when the local server restarts. Netflix and Prime Video are not integrated; NetMirror/net11 are excluded.
+The preview supports one room of up to five people, a synchronized CC0 sample, chat, and controller handover. The local version supports six people per room. Removing a guest revokes the shared invite. Rooms are held in memory and disappear when the server restarts. Netflix and Prime Video are not integrated; NetMirror/net11 are excluded.
+
+The preview uses a single Azure App Service F1 instance in Central India. F1 compute is free but has quotas and no SLA; other Azure usage, including bandwidth beyond shared allowances, may incur charges. This is a temporary test, not a production release.
 
 ## Plan and tracking
 
@@ -46,9 +48,15 @@ npm start
 - Each participant needs their own lawful access to the same provider title and edition.
 - No DRM bypass, account credential collection, scraping, or geographic restriction bypass.
 - NetMirror/net11 integration is excluded pending evidence of distribution rights and integration permission.
-- No Azure resource has been provisioned and no cloud deployment has happened.
-- This local server uses in-memory room state; it is not horizontally scalable or a production cloud deployment.
+- The temporary Azure preview uses the same in-memory server; it is not horizontally scalable or a production cloud deployment.
+- End the room via **Room details → End screening** after testing. To stop the preview app:
+
+  ```powershell
+  az webapp stop --resource-group rg-watchbuddy-edu-preview-7c3921 --name wb-edu-preview-7c3921
+  ```
+
+  Stopping the app does not delete the app or its plan; review the resource group and subscription costs separately.
 
 ## Remaining release gates
 
-Provider support requires permission and real-account compatibility verification. Azure deployment requires a priced resource plan with a named subscription, region, resource/SKU allowlist, and monthly limit. Budget alerts do not stop Azure spending; the local MVP remains the safe fallback.
+Provider support requires an authorized integration surface and real-account compatibility verification. A durable, scalable Azure pilot remains a separate release gate. Budget alerts do not stop Azure spending.

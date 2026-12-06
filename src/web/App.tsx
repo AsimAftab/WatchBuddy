@@ -120,7 +120,25 @@ export default function App() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [connected, setConnected] = useState(false);
+  const [roomCapacity, setRoomCapacity] = useState<number | null>(null);
   const socketRef = useRef<WebSocket | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    request<{ roomCapacity: unknown }>("/api/config")
+      .then(({ roomCapacity: capacity }) => {
+        if (typeof capacity !== "number" || !Number.isInteger(capacity) || capacity < 2 || capacity > 6) {
+          throw new Error("The screening settings are invalid. Please try again later.");
+        }
+        if (active) setRoomCapacity(capacity);
+      })
+      .catch((error: unknown) => {
+        if (active) setNotice(error instanceof Error ? error.message : "The screening settings could not be loaded.");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const goHome = useCallback((message = "") => {
     window.history.pushState({}, "", "/");
@@ -280,10 +298,11 @@ export default function App() {
     socket.send(JSON.stringify({ ...input, commandId: crypto.randomUUID() }));
   }, []);
 
-  if (page === "party" && room) {
+  if (page === "party" && room && roomCapacity !== null) {
     return (
       <Party
         room={room}
+        roomCapacity={roomCapacity}
         connected={connected}
         notice={notice}
         send={send}
@@ -303,6 +322,7 @@ export default function App() {
       onJoin={joinRoom}
       busy={busy}
       notice={notice}
+      roomCapacity={roomCapacity}
     />
   );
 }
@@ -318,6 +338,7 @@ function Landing({
   onJoin,
   busy,
   notice,
+  roomCapacity,
 }: {
   name: string;
   setName: (name: string) => void;
@@ -327,6 +348,7 @@ function Landing({
   onJoin: (event: FormEvent<HTMLFormElement>) => void;
   busy: boolean;
   notice: string;
+  roomCapacity: number | null;
 }) {
   return (
     <main className="landing">
@@ -367,7 +389,7 @@ function Landing({
           </div>
           <div className="card-foot">
             <div><span className="card-label">YOUR OWN PRIVATE ROOM</span><strong>Popcorn is optional.</strong></div>
-            <div className="ticket-stamp"><Users size={15} /><span>UP TO 6</span></div>
+            <div className="ticket-stamp"><Users size={15} /><span>{roomCapacity === null ? "LOADING" : `UP TO ${roomCapacity}`}</span></div>
           </div>
         </div>
       </section>
@@ -390,7 +412,7 @@ function Landing({
                 placeholder="Your name"
                 required
               />
-              <button type="submit" className="primary-button" disabled={busy}>
+              <button type="submit" className="primary-button" disabled={busy || roomCapacity === null}>
                 {busy ? "One moment" : "Open a room"} <ArrowRight size={17} />
               </button>
             </div>
@@ -407,11 +429,11 @@ function Landing({
                 placeholder="Paste their invite link"
                 required
               />
-              <button className="text-button" type="submit" disabled={busy}>
+              <button className="text-button" type="submit" disabled={busy || roomCapacity === null}>
                 Join in <ArrowRight size={15} />
               </button>
             </div>
-            <span className="field-note"><Users size={12} /> Just six seats around this sofa.</span>
+            <span className="field-note"><Users size={12} /> {roomCapacity === null ? "Loading available seats." : `Up to ${roomCapacity} seats around this sofa.`}</span>
           </form>
         </div>
         {notice && <p className="notice landing-notice" role="alert">{notice}</p>}
@@ -440,6 +462,7 @@ function Landing({
 
 function Party({
   room,
+  roomCapacity,
   connected,
   notice,
   send,
@@ -447,6 +470,7 @@ function Party({
   onExit,
 }: {
   room: RoomSnapshot;
+  roomCapacity: number;
   connected: boolean;
   notice: string;
   send: (input: CommandInput) => void;
@@ -709,7 +733,7 @@ function Party({
 
           <section className="people-section">
             <div className="section-heading">
-              <div><span className="section-index">AROUND THE SOFA</span><h2>The people here <span className="count-pill">{room.members.length}/6</span></h2></div>
+              <div><span className="section-index">AROUND THE SOFA</span><h2>The people here <span className="count-pill">{room.members.length}/{roomCapacity}</span></h2></div>
               <button className="quiet-button" onClick={() => setShowInfo((value) => !value)}><Settings2 size={14} /> Room details</button>
             </div>
             {showInfo && (
