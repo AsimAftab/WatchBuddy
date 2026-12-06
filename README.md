@@ -15,6 +15,7 @@ The initial target is desktop web, 2-6 people per private room, text chat, and l
 - [Azure cost model and deployment safeguards](docs/AZURE-COSTS.md)
 - [GitHub issues](https://github.com/AsimAftab/WatchBuddy/issues)
 - [GitHub milestones](https://github.com/AsimAftab/WatchBuddy/milestones)
+- [Next approval gate: Phase 1](https://github.com/AsimAftab/WatchBuddy/issues/2)
 
 ## Boundaries
 

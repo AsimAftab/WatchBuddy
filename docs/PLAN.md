@@ -164,6 +164,17 @@ Exit: agree on reliability targets, operating cost, privacy policy, and support 
 
 ## 6. Tracking and quality discipline
 
+### Published phase tracking
+
+| Phase | Milestone | Execution / approval issue |
+| --- | --- | --- |
+| 0 - Planning | [Milestone 1](https://github.com/AsimAftab/WatchBuddy/milestone/1) | [Planning baseline #1](https://github.com/AsimAftab/WatchBuddy/issues/1) |
+| 1 - Local foundation | [Milestone 2](https://github.com/AsimAftab/WatchBuddy/milestone/2) | [Approve and build #2](https://github.com/AsimAftab/WatchBuddy/issues/2) |
+| 2 - Multiplayer | [Milestone 3](https://github.com/AsimAftab/WatchBuddy/milestone/3) | [Authoritative multiplayer #3](https://github.com/AsimAftab/WatchBuddy/issues/3) |
+| 3 - Providers | [Milestone 4](https://github.com/AsimAftab/WatchBuddy/milestone/4) | [Netflix #4](https://github.com/AsimAftab/WatchBuddy/issues/4), [Prime Video #5](https://github.com/AsimAftab/WatchBuddy/issues/5) |
+| 4 - Azure pilot | [Milestone 5](https://github.com/AsimAftab/WatchBuddy/milestone/5) | [Cost-controlled deployment #6](https://github.com/AsimAftab/WatchBuddy/issues/6) |
+| 5 - Expansion | [Milestone 6](https://github.com/AsimAftab/WatchBuddy/milestone/6) | [Evidence and scope review #7](https://github.com/AsimAftab/WatchBuddy/issues/7) |
+
 - One GitHub milestone per phase; focused issues with dependencies, deliverables, tests, cost impact, and approval gates.
 - GitHub issues are the execution source of truth. This document defines the planned gates; update it when scope changes.
 - Keep work on small feature branches, link issues in PRs, and close implementation issues only after acceptance evidence.
